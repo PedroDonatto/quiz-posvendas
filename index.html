@@ -2629,7 +2629,7 @@ async function host(){
   }
   function broadcast(){pub("h",snapshot(),true)}
   setInterval(()=>{if(client.connected)broadcast()},3000);
-  addEventListener("beforeunload",()=>{try{client.publish(base+"h","",{retain:true})}catch(e){}});
+  addEventListener("beforeunload",e=>{if(phase!=="lobby"&&phase!=="end"){e.preventDefault();e.returnValue="O jogo está em andamento. Sair zera o placar."}});
 
   function ranking(){return [...players.entries()].map(([pid,p])=>({pid,...p})).sort((a,b)=>b.score-a.score||a.time-b.time||a.name.localeCompare(b.name))}
 
@@ -2770,7 +2770,7 @@ async function player(){
   const KEY="xkpquiz_"+(room||"x");
   let saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
   $("iname").value=saved.name||"";
-  let pid=saved.pid||rnd(12), name="", client=null, base="", myScore=0, joined=false, lastQ=-1, answeredQ=-1, phase="";
+  let pid=rnd(12), name="", client=null, base="", myScore=0, joined=false, lastQ=-1, answeredQ=-1, phase="";
   show("p-join");
   function setScore(s){myScore=s;["psc1","psc2","psc3"].forEach(i=>$(i).textContent=fmt(s)+" pts")}
   function setName(n){["pname1","pname3"].forEach(i=>$(i).textContent=n)}
