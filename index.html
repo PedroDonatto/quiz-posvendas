@@ -151,7 +151,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
   </div>
   <div class="opts" id="hopts"></div>
   <div class="fact" id="fact"></div>
-  <div class="ctrl"><button class="btn ghost" id="skip">Encerrar tempo</button><button class="btn" id="tonext" style="display:none">Placar ▶</button></div>
+  <div class="ctrl"><button class="btn ghost" id="pause">⏸ Pausar</button><button class="btn ghost" id="skip">Encerrar tempo</button><button class="btn" id="tonext" style="display:none">Placar ▶</button></div>
 </section>
 
 <section class="screen" id="h-board">
@@ -2612,7 +2612,13 @@ async function host(){
   }
   if(!client){$("bootmsg").innerHTML="Não consegui conectar a nenhum servidor do jogo.<br>A rede pode estar bloqueando WebSocket. Tente outra rede (ex.: 4G) e recarregue.";return}
   net(true,"online");
-  client.on("offline",()=>net(false,"reconectando…"));client.on("connect",()=>{net(true,"online");client.subscribe(base+"p",{qos:1})});
+  let offAt=0,manual=false;
+  function pause(msg){if(!offAt)offAt=Date.now();net(false,msg);$("net").style.cssText="font-size:22px;background:#e5484d;color:#fff;padding:8px 16px;border-radius:12px";$("pause").textContent="▶ Continuar"}
+  function resume(){if(!offAt)return;if(phase==="question")qStart+=Date.now()-offAt+1000;offAt=0;manual=false;net(true,"online");$("net").style.cssText="";$("pause").textContent="⏸ Pausar";broadcast()}
+  client.on("offline",()=>pause("SEM INTERNET · jogo pausado"));
+  addEventListener("offline",()=>pause("SEM INTERNET · jogo pausado"));
+  client.on("connect",()=>{client.subscribe(base+"p",{qos:1});if(!manual&&navigator.onLine!==false)resume();else net(true,"online")});
+  addEventListener("online",()=>{if(client.connected&&!manual)resume()});
   const base = NS+room+"/";
   const joinURL = location.origin+location.pathname+"?sala="+room+(brokerOverride?"&broker="+encodeURIComponent(brokerOverride):(bIdx?"&b="+bIdx:""));
   $("pin").textContent=room;$("qpin").textContent="PIN "+room;$("bpin").textContent="PIN "+room;
@@ -2664,7 +2670,7 @@ async function host(){
     }else if(m.t==="ans"){
       const p=players.get(m.pid);if(!p)return;
       if(phase!=="question"||m.qi!==qi||answers.has(m.pid))return;
-      const el=Date.now()-qStart;if(el>qDur+400)return;
+      const el=(offAt||Date.now())-qStart;if(el>qDur+400)return;
       const a=m.a|0;if(a<0||a>=cur.a.length)return;
       answers.set(m.pid,{a,ms:Math.min(el,qDur)});
       pub("u/"+m.pid,{t:"got",qi});
@@ -2685,12 +2691,12 @@ async function host(){
     $("qnum").textContent="Pergunta "+(qi+1)+" de "+QUESTIONS.length;
     $("qtext").textContent=cur.q;$("ansd").textContent="0";$("ansd").nextSibling.textContent="respostas";$("qmascot").src=IMG.cowboy;
     $("hopts").innerHTML=cur.a.map((t,k)=>'<div class="opt c'+k+'">'+SHAPES[k]+'<span>'+esc(t)+'</span><span class="ck">✔</span><span class="n" id="n'+k+'">0</span></div>').join("");
-    $("fact").textContent="💡 "+cur.f;$("skip").style.display="";$("tonext").style.display="none";
+    $("fact").textContent="💡 "+cur.f;$("skip").style.display="";$("pause").style.display="";$("tonext").style.display="none";
     show("h-q");
     qStart=Date.now();broadcast();
     const ring=$("tring");let lastSec=-1;
     clearInterval(tick);tick=setInterval(()=>{
-      const left=Math.max(0,qDur-(Date.now()-qStart));const sec=Math.ceil(left/1000);
+      if(offAt)return;const left=Math.max(0,qDur-(Date.now()-qStart));const sec=Math.ceil(left/1000);
       $("tnum").textContent=sec;ring.style.strokeDashoffset=276.5*(1-left/qDur);
       $("timer").classList.toggle("hurry",sec<=5);
       if(sec!==lastSec){lastSec=sec;if(sec<=5&&sec>0)beep(sec<=3?990:740,.1,"square",.07)}
@@ -2716,7 +2722,7 @@ async function host(){
     $("qmascot").src=rate>=50?IMG.puller:IMG.pusher;
     $("ansd").textContent=rate+"%";$("ansd").nextSibling.textContent="acertaram";
     beep(rate>=50?880:220,.4,"triangle",.18);
-    $("skip").style.display="none";$("tonext").style.display="";
+    $("skip").style.display="none";$("pause").style.display="none";$("tonext").style.display="";
     $("tonext").textContent=qi===QUESTIONS.length-1?"Resultado final 🏆":"Placar ▶";
     broadcast();
   }
@@ -2736,7 +2742,8 @@ async function host(){
       setTimeout(()=>{el.classList.add("show");beep(400+pos*-80+300,.3,"triangle",.15);if(pos===1){fanfare();confetti(6000)}},800+i*1400)});
   }
   $("start").onclick=()=>{try{AC=AC||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}startQuestion()};
-  $("skip").onclick=endQuestion;
+  $("pause").onclick=()=>{if(offAt){if(client.connected)resume()}else{manual=true;pause("⏸ Jogo pausado")}};
+  $("skip").onclick=()=>{if(offAt)resume();endQuestion()};
   $("tonext").onclick=showBoard;
   $("nextq").onclick=startQuestion;
   $("fs").onclick=()=>{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{})};
@@ -2754,7 +2761,7 @@ async function host(){
     const aEl=document.createElement("a");aEl.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));aEl.download="resultado_quiz_posvendas_2026.csv";aEl.click();
   };
   $("again").onclick=()=>{if(confirm("Zerar o placar e voltar ao lobby? (os jogadores continuam na sala)")){for(const p of players.values()){p.score=0;p.streak=0;p.correct=0;p.time=0;p.answers=[]}qi=-1;cur=null;phase="lobby";renderNames();show("h-lobby");broadcast();for(const pid of players.keys())pub("u/"+pid,{t:"joined",name:players.get(pid).name,score:0})}};
-  addEventListener("keydown",e=>{if(e.key!==" "&&e.key!=="Enter"&&e.key!=="ArrowRight")return;
+  addEventListener("keydown",e=>{if((e.key==="p"||e.key==="P")&&phase==="question"){$("pause").click();return}if(e.key!==" "&&e.key!=="Enter"&&e.key!=="ArrowRight")return;
     const on=document.querySelector(".screen.on").id;
     if(on==="h-lobby"&&!$("start").disabled)$("start").click();
     else if(on==="h-q")(phase==="question"?$("skip"):$("tonext")).click();
@@ -2794,8 +2801,8 @@ async function player(){
       if(!client){
         client=await connect(url,8000);
         client.on("message",onMsg);
-        client.on("offline",()=>net(false,"sem conexão…"));
-        client.on("connect",()=>{net(true,"online");client.subscribe([base+"h",base+"u/"+pid],{qos:1});if(joined)sendJoin()});
+        client.on("offline",()=>{net(false,"SEM INTERNET · reconectando…");$("net").style.cssText="font-size:18px;background:#e5484d;color:#fff;padding:8px 14px;border-radius:12px;left:50%;transform:translateX(-50%);bottom:16px"});
+        client.on("connect",()=>{net(true,"online");$("net").style.cssText="";client.subscribe([base+"h",base+"u/"+pid],{qos:1});if(joined)sendJoin()});
       }
       net(true,"online");
       client.subscribe([base+"h",base+"u/"+pid],{qos:1},()=>sendJoin());
